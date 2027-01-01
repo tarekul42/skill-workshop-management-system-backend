@@ -58,12 +58,12 @@ const seedSuperAdmin = async () => {
       adminPassword = randomBytes(18).toString("base64url");
       // Do not print credentials to stdout/stderr or logs.
       // Emit only non-sensitive guidance for operators.
-      console.error(
-        "\n⚠  SUPER_ADMIN_PASSWORD is weak — a strong password was generated.\n" +
-          `   Email : ${envVariables.SUPER_ADMIN_EMAIL}\n` +
-          "   Password output is suppressed for security.\n" +
-          "   Update SUPER_ADMIN_PASSWORD in your secure secret store.\n",
-      );
+      logger.warn({
+        msg:
+          "SUPER_ADMIN_PASSWORD is weak — a strong password was generated. " +
+          "Password output is suppressed for security. " +
+          "Update SUPER_ADMIN_PASSWORD in your secure secret store.",
+      });
     }
 
     const hashedPassword = await bcrypt.hash(

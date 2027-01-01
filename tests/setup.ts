@@ -80,6 +80,7 @@ const probeInMemoryMongo = async (): Promise<void> => {
     process.env.TEST_IN_MEMORY_MONGO = "available";
   } catch (error) {
     process.env.TEST_IN_MEMORY_MONGO = "unavailable";
+    // eslint-disable-next-line no-console -- test harness diagnostics, before app logger exists
     console.warn(
       "\n[test setup] In-memory MongoDB cannot start on this machine, so " +
         "suites that need it will be skipped (unit suites still run). " +

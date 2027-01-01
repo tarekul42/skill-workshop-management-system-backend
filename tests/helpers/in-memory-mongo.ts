@@ -21,6 +21,7 @@ export const stopInMemoryMongo = async (
   try {
     await server.stop();
   } catch (error) {
+    // eslint-disable-next-line no-console -- test harness diagnostics, before app logger exists
     console.warn(
       `[test teardown] in-memory Mongo stop failed (ignored): ${
         error instanceof Error ? error.message : String(error)

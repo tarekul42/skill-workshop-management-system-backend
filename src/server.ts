@@ -36,7 +36,7 @@ async function gracefulShutdown(exitCode: number) {
       logger.info({ msg: "HTTP server closed" });
     }
 
-    if (process.env.RUN_WORKER === "true") {
+    if (envVariables.MAIL.RUN_WORKER) {
       const { mailWorker } = await import("./app/jobs/mail.worker.js");
       await mailWorker.close();
       logger.info({ msg: "BullMQ worker closed" });
@@ -129,9 +129,22 @@ const startServer = async () => {
     }
   }
 
-  if (process.env.RUN_WORKER === "true") {
+  if (envVariables.MAIL.RUN_WORKER) {
     await import("./app/jobs/mail.worker.js");
-    logger.info({ msg: "BullMQ worker initialized (RUN_WORKER=true)" });
+    logger.info({
+      msg: "BullMQ mail worker initialized",
+      concurrency: envVariables.MAIL.MAIL_WORKER_CONCURRENCY,
+      queueingEnabled: envVariables.MAIL.USE_BULLMQ,
+    });
+    if (!envVariables.MAIL.USE_BULLMQ) {
+      logger.warn({
+        msg: "RUN_WORKER=true but USE_BULLMQ=false: worker runs, but this process sends email directly",
+      });
+    }
+  } else if (envVariables.MAIL.USE_BULLMQ) {
+    logger.warn({
+      msg: "USE_BULLMQ=true but RUN_WORKER is not set: email is queued for an external worker process; ensure one is running",
+    });
   }
 })();
 
