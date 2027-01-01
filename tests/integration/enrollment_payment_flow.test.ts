@@ -181,9 +181,6 @@ describe.skipIf(!inMemoryMongoAvailable)("Integration: Enrollment -> Payment Flo
         studentCount: 1,
       });
 
-    // eslint-disable-next-line no-console
-    console.log("Enrollment Response:", JSON.stringify(response.body, null, 2));
-
     expect(response.status).toBe(201);
     expect(response.body.success).toBe(true);
     expect(response.body.data.enrollment.status).toBe("PENDING");

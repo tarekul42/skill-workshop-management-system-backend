@@ -51,7 +51,7 @@ const sendEmail = async ({
     });
     logger.info({ msg: `\u2709\uFE0F Email sent to ${to}: ${info.messageId}` });
   } catch (error: unknown) {
-    logger.error({ msg: "Email sending error", err: error });
+    logger.error({ msg: "Email sending error", to, subject, templateName, err: error });
     throw error;
   }
 };

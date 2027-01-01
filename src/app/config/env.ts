@@ -62,6 +62,12 @@ interface IEnvConfig {
     REDIS_PASSWORD: string;
     REDIS_TLS: boolean;
   };
+  MAIL: {
+    USE_BULLMQ: boolean;
+    RUN_WORKER: boolean;
+    MAIL_WORKER_CONCURRENCY: number;
+    MAIL_QUEUE_ADD_TIMEOUT_MS: number;
+  };
   CSRF_SECRET: string;
   RESET_PASSWORD_SECRET: string;
   METRICS_API_KEY: string;
@@ -85,6 +91,76 @@ export const parsePositiveIntEnv = (
     );
   }
   return value;
+};
+
+/**
+ * Parses an optional boolean env var ("true"/"1"/"false"/"0").
+ * Unset/empty returns the default; anything else throws at boot so a
+ * typo like USE_BULLMQ=yes cannot silently disable queueing.
+ */
+export const parseBooleanEnv = (
+  name: string,
+  rawValue: string | undefined,
+  defaultValue: boolean,
+): boolean => {
+  if (rawValue === undefined || rawValue.trim() === "") return defaultValue;
+  const normalized = rawValue.trim().toLowerCase();
+  if (normalized === "true" || normalized === "1") return true;
+  if (normalized === "false" || normalized === "0") return false;
+  throw new Error(
+    `${name} must be true/false/1/0 (got: ${rawValue})`,
+  );
+};
+
+export interface IMailConfig {
+  USE_BULLMQ: boolean;
+  RUN_WORKER: boolean;
+  MAIL_WORKER_CONCURRENCY: number;
+  MAIL_QUEUE_ADD_TIMEOUT_MS: number;
+}
+
+/**
+ * Resolves mail queue/worker settings.
+ *
+ * Queueing defaults ON when this process runs the worker (RUN_WORKER=true):
+ * queued mail then always has a consumer, and requests stop paying SMTP
+ * latency. Explicit USE_BULLMQ=false opts back into direct sends;
+ * USE_BULLMQ=true without RUN_WORKER means an external worker process
+ * consumes the queue. With neither set (serverless), mail sends directly.
+ */
+export const resolveMailConfig = (
+  env: Record<string, string | undefined>,
+): IMailConfig => {
+  const runWorker = parseBooleanEnv("RUN_WORKER", env.RUN_WORKER, false);
+  const concurrency = parsePositiveIntEnv(
+    "MAIL_WORKER_CONCURRENCY",
+    env.MAIL_WORKER_CONCURRENCY,
+    // 5 parallel SMTP sends is a modest burst for typical providers
+    // (and was the previous hardcoded value); raise for a dedicated
+    // transactional provider, lower if the provider rate-limits.
+    5,
+  );
+  if (concurrency > 50) {
+    throw new Error(
+      `MAIL_WORKER_CONCURRENCY must not exceed 50 (got: ${concurrency})`,
+    );
+  }
+  const queueAddTimeoutMs = parsePositiveIntEnv(
+    "MAIL_QUEUE_ADD_TIMEOUT_MS",
+    env.MAIL_QUEUE_ADD_TIMEOUT_MS,
+    2_000,
+  );
+  if (queueAddTimeoutMs > 30_000) {
+    throw new Error(
+      `MAIL_QUEUE_ADD_TIMEOUT_MS must not exceed 30000 (got: ${queueAddTimeoutMs})`,
+    );
+  }
+  return {
+    USE_BULLMQ: parseBooleanEnv("USE_BULLMQ", env.USE_BULLMQ, runWorker),
+    RUN_WORKER: runWorker,
+    MAIL_WORKER_CONCURRENCY: concurrency,
+    MAIL_QUEUE_ADD_TIMEOUT_MS: queueAddTimeoutMs,
+  };
 };
 
 export const parseIpFamilyEnv = (
@@ -260,6 +336,7 @@ const loadEnvVariables = (): IEnvConfig => {
       REDIS_TLS:
         process.env.REDIS_TLS === "true" || process.env.REDIS_TLS === "1",
     },
+    MAIL: resolveMailConfig(process.env),
     CSRF_SECRET: process.env.CSRF_SECRET as string,
     RESET_PASSWORD_SECRET:
       (process.env.RESET_PASSWORD_SECRET as string) ||

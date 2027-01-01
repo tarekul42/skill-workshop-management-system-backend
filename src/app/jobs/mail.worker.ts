@@ -1,5 +1,6 @@
 import { Job, Worker } from "bullmq";
 import { uploadBufferToCloudinary } from "../config/cloudinary.config.js";
+import envVariables from "../config/env.js";
 import redisConnection from "../config/redis.connection.js";
 import Payment from "../modules/payment/payment.model.js";
 import { generatePDF, IInvoiceData } from "../utils/invoice.js";
@@ -25,7 +26,9 @@ export const mailWorker = new Worker(
     const { to, subject, templateName, templateData, attachments } = job.data;
 
     logger.info({
-      msg: `Processing job ${job.id} with template ${templateName}`,
+      msg: "Processing mail job",
+      jobId: job.id,
+      templateName,
     });
 
     try {
@@ -69,20 +72,22 @@ export const mailWorker = new Worker(
         });
       }
     } catch (error) {
-      logger.error({ msg: `Failed to process job ${job.id}`, err: error });
+      logger.error({ msg: "Failed to process mail job", jobId: job.id, err: error });
       throw error;
     }
   },
   {
     connection: redisConnection,
-    concurrency: 5,
+    // Env-configurable (MAIL_WORKER_CONCURRENCY, default 5): bounds
+    // parallel SMTP sends against provider rate limits.
+    concurrency: envVariables.MAIL.MAIL_WORKER_CONCURRENCY,
   },
 );
 
 mailWorker.on("completed", (job) => {
-  logger.info({ msg: `Job ${job.id} completed successfully` });
+  logger.info({ msg: "Mail job completed", jobId: job.id });
 });
 
 mailWorker.on("failed", (job, err) => {
-  logger.error({ msg: `Job ${job?.id} failed`, err });
+  logger.error({ msg: "Mail job failed", jobId: job?.id, err });
 });

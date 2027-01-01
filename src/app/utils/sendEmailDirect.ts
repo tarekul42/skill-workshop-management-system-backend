@@ -1,36 +1,27 @@
+import envVariables from "../config/env.js";
 import { mailQueue } from "../jobs/mail.queue.js";
-import logger from "./logger.js";
+import { createSendEmailDirect } from "./mailDispatch.js";
 import sendEmail from "./sendEmail.js";
 
-export interface DirectEmailOptions {
-  to: string;
-  subject: string;
-  templateName: string;
-  templateData?: Record<string, unknown>;
-  attachments?: {
-    filename: string;
-    content: Buffer | string;
-    contentType: string;
-  }[];
-}
+export type { DirectEmailOptions } from "./mailDispatch.js";
 
-export const sendEmailDirect = async (
-  options: DirectEmailOptions,
-): Promise<void> => {
-  // On long-running server, use BullMQ for reliability (retries, etc.)
-  if (process.env.USE_BULLMQ === "true") {
-    try {
-      await mailQueue.add("email", options);
-      return;
-    } catch (err) {
-      logger.error({
-        msg: "Failed to queue email, falling back to direct send",
-        err,
-      });
-      // Fall through to direct send
-    }
-  }
-
-  // Direct send (Vercel serverless)
-  await sendEmail(options);
-};
+/**
+ * Email dispatch entry point for all request-path callers.
+ *
+ * Queueing is on when USE_BULLMQ=true, or by default when RUN_WORKER=true
+ * (this process runs the worker, so queued mail is guaranteed a consumer).
+ * With neither set — e.g. Vercel serverless, where no worker can run —
+ * mail sends directly inline, as before. See mailDispatch.ts for the
+ * fallback semantics when Redis is unavailable.
+ */
+export const sendEmailDirect = createSendEmailDirect({
+  useQueue: envVariables.MAIL.USE_BULLMQ,
+  queueAdd: (options, priority) =>
+    mailQueue.add(
+      "email",
+      options,
+      priority === undefined ? undefined : { priority },
+    ),
+  directSend: sendEmail,
+  queueAddTimeoutMs: envVariables.MAIL.MAIL_QUEUE_ADD_TIMEOUT_MS,
+});
