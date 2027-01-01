@@ -18,21 +18,23 @@ import { connectRedis, redisClient } from "../../src/app/config/redis.config";
 import { Category } from "../../src/app/modules/category/category.model";
 import User from "../../src/app/modules/user/user.model";
 import { Level, WorkShop } from "../../src/app/modules/workshop/workshop.model";
-import Enrollment from "../../src/app/modules/enrollment/enrollment.model";
 import Payment from "../../src/app/modules/payment/payment.model";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
+import {
+  inMemoryMongoAvailable,
+  stopInMemoryMongo,
+} from "../helpers/in-memory-mongo";
 import { generateToken } from "../../src/app/utils/jwt";
 import { IsActive, UserRole } from "../../src/app/modules/user/user.interface";
 import bcrypt from "bcryptjs";
 import * as sslServiceModule from "../../src/app/modules/sslCommerz/sslCommerz.service";
 
-describe("Authorization & Data Exposure (Phase 2)", () => {
-  let mongoServer: MongoMemoryReplSet;
+describe.skipIf(!inMemoryMongoAvailable)("Authorization & Data Exposure (Phase 2)", () => {
+  let mongoServer: MongoMemoryReplSet | undefined;
   let agent: any;
   let ownerToken: string;
   let otherToken: string;
   let adminToken: string;
-  let ownerId: string;
   let otherId: string;
   let workshopId: string;
   let transactionId: string;
@@ -81,7 +83,6 @@ describe("Authorization & Data Exposure (Phase 2)", () => {
       isVerified: true,
       isActive: IsActive.ACTIVE,
     });
-    ownerId = owner._id.toString();
 
     const other = await User.create({
       name: "Other Student",
@@ -148,12 +149,12 @@ describe("Authorization & Data Exposure (Phase 2)", () => {
 
     const payment = await Payment.findOne({ enrollment: enrollmentId });
     transactionId = payment!.transactionId;
-  });
+  }, 60_000);
 
   afterAll(async () => {
     await mongoose.disconnect();
-    await mongoServer.stop();
-  });
+    await stopInMemoryMongo(mongoServer);
+  }, 60_000);
 
   describe("Payment status ownership (IDOR)", () => {
     it("owner can read their own payment status", async () => {

@@ -18,6 +18,10 @@ import Enrollment from "../../src/app/modules/enrollment/enrollment.model";
 import Payment from "../../src/app/modules/payment/payment.model";
 import Review from "../../src/app/modules/review/review.model";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
+import {
+  inMemoryMongoAvailable,
+  stopInMemoryMongo,
+} from "../helpers/in-memory-mongo";
 import { ENROLLMENT_STATUS } from "../../src/app/modules/enrollment/enrollment.interface";
 import { PAYMENT_STATUS } from "../../src/app/modules/payment/payment.interface";
 import { generateToken } from "../../src/app/utils/jwt";
@@ -25,9 +29,8 @@ import { IsActive, UserRole } from "../../src/app/modules/user/user.interface";
 import bcrypt from "bcryptjs";
 import * as sslServiceModule from "../../src/app/modules/sslCommerz/sslCommerz.service";
 
-describe("Review CRUD", () => {
-  let mongoServer: MongoMemoryReplSet;
-  let agent: any;
+describe.skipIf(!inMemoryMongoAvailable)("Review CRUD", () => {
+  let mongoServer: MongoMemoryReplSet | undefined;
   let userToken: string;
   let adminToken: string;
   let userId: string;
@@ -36,7 +39,6 @@ describe("Review CRUD", () => {
   let reviewId: string;
 
   beforeAll(async () => {
-    agent = request.agent(app);
     mongoServer = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
     const uri = mongoServer.getUri();
     await mongoose.connect(uri);
@@ -135,12 +137,12 @@ describe("Review CRUD", () => {
     await WorkShop.syncIndexes();
     await Enrollment.syncIndexes();
     await Payment.syncIndexes();
-  });
+  }, 60_000);
 
   afterAll(async () => {
     await mongoose.disconnect();
-    await mongoServer.stop();
-  });
+    await stopInMemoryMongo(mongoServer);
+  }, 60_000);
 
   describe("GET /review/workshop/:workshopId", () => {
     it("should return empty reviews list initially", async () => {

@@ -21,12 +21,16 @@ import envVariables from "../../src/app/config/env";
 import { connectRedis, redisClient } from "../../src/app/config/redis.config";
 import User from "../../src/app/modules/user/user.model";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
+import {
+  inMemoryMongoAvailable,
+  stopInMemoryMongo,
+} from "../helpers/in-memory-mongo";
 import { generateToken } from "../../src/app/utils/jwt";
 import { IsActive, UserRole } from "../../src/app/modules/user/user.interface";
 import bcrypt from "bcryptjs";
 
-describe("Auth Flow", () => {
-  let mongoServer: MongoMemoryReplSet;
+describe.skipIf(!inMemoryMongoAvailable)("Auth Flow", () => {
+  let mongoServer: MongoMemoryReplSet | undefined;
   let agent: any;
   let userId: string;
   let accessToken: string;
@@ -64,12 +68,12 @@ describe("Auth Flow", () => {
       envVariables.JWT_ACCESS_SECRET,
       envVariables.JWT_ACCESS_EXPIRES,
     );
-  });
+  }, 60_000);
 
   afterAll(async () => {
     await mongoose.disconnect();
-    await mongoServer.stop();
-  });
+    await stopInMemoryMongo(mongoServer);
+  }, 60_000);
 
   describe("POST /auth/login", () => {
     it("should login successfully with valid credentials", async () => {

@@ -16,19 +16,25 @@ import {
   revokeAllRefreshTokens,
   revokeRefreshSession,
 } from "../../src/app/utils/userTokens";
-import envVariables from "../../src/app/config/env";
 import { redisClient } from "../../src/app/config/redis.config";
 import User from "../../src/app/modules/user/user.model";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
+import {
+  inMemoryMongoAvailable,
+  stopInMemoryMongo,
+} from "../helpers/in-memory-mongo";
 import bcrypt from "bcryptjs";
 import { IsActive, UserRole } from "../../src/app/modules/user/user.interface";
 
 // Shared in-memory Redis emulation
 const kv = new Map<string, string>();
 
+let mongoServer: MongoMemoryReplSet | undefined;
+
 beforeAll(async () => {
+  if (!inMemoryMongoAvailable) return;
   // Connect MongoMemoryReplSet
-  const mongoServer = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
+  mongoServer = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
   await mongoose.connect(mongoServer.getUri());
 
   // Mock Redis client methods
@@ -80,11 +86,12 @@ beforeAll(async () => {
     isVerified: true,
     isActive: IsActive.ACTIVE,
   });
-});
+}, 60_000);
 
 afterAll(async () => {
   await mongoose.disconnect();
-});
+  await stopInMemoryMongo(mongoServer);
+}, 60_000);
 
 const makePayload = (userId: string) => ({
   _id: new mongoose.Types.ObjectId(userId),
@@ -92,7 +99,7 @@ const makePayload = (userId: string) => ({
   role: UserRole.STUDENT,
 });
 
-describe("Refresh token sessions (userTokens.ts)", () => {
+describe.skipIf(!inMemoryMongoAvailable)("Refresh token sessions (userTokens.ts)", () => {
   it("creates independent sessions per call (multi-device)", async () => {
     kv.clear();
     const user = await User.findOne({ email: "session@phase3.test" });
@@ -139,7 +146,7 @@ describe("Refresh token sessions (userTokens.ts)", () => {
     const userId = String(user!._id);
 
     const s1 = await createUserTokens(makePayload(userId));
-    const s2 = await createUserTokens(makePayload(userId));
+    await createUserTokens(makePayload(userId));
     expect(kv.size).toBe(2);
 
     // Rotate session 1
@@ -202,4 +209,4 @@ describe("Refresh token sessions (userTokens.ts)", () => {
     expect(revoked).toBe(true);
     expect(kv.size).toBe(1); // only the rotated session remains
   });
-});
+  });

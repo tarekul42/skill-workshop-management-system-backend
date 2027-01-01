@@ -20,18 +20,19 @@ import app from "../../src/app";
 import envVariables from "../../src/app/config/env";
 import { connectRedis, redisClient } from "../../src/app/config/redis.config";
 import User from "../../src/app/modules/user/user.model";
-import { Category } from "../../src/app/modules/category/category.model";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
+import {
+  inMemoryMongoAvailable,
+  stopInMemoryMongo,
+} from "../helpers/in-memory-mongo";
 import { generateToken } from "../../src/app/utils/jwt";
 import { IsActive, UserRole } from "../../src/app/modules/user/user.interface";
 
-describe("Category CRUD", () => {
-  let mongoServer: MongoMemoryReplSet;
-  let agent: any;
+describe.skipIf(!inMemoryMongoAvailable)("Category CRUD", () => {
+  let mongoServer: MongoMemoryReplSet | undefined;
   let adminToken: string;
 
   beforeAll(async () => {
-    agent = request.agent(app);
     mongoServer = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
     const uri = mongoServer.getUri();
     await mongoose.connect(uri);
@@ -59,12 +60,12 @@ describe("Category CRUD", () => {
       envVariables.JWT_ACCESS_SECRET,
       envVariables.JWT_ACCESS_EXPIRES,
     );
-  });
+  }, 60_000);
 
   afterAll(async () => {
     await mongoose.disconnect();
-    await mongoServer.stop();
-  });
+    await stopInMemoryMongo(mongoServer);
+  }, 60_000);
 
   describe("POST /category/create", () => {
     it("should create a category as admin", async () => {

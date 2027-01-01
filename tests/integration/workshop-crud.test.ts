@@ -21,14 +21,17 @@ import envVariables from "../../src/app/config/env";
 import { connectRedis, redisClient } from "../../src/app/config/redis.config";
 import { Category } from "../../src/app/modules/category/category.model";
 import User from "../../src/app/modules/user/user.model";
-import { Level, WorkShop } from "../../src/app/modules/workshop/workshop.model";
+import { Level } from "../../src/app/modules/workshop/workshop.model";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
+import {
+  inMemoryMongoAvailable,
+  stopInMemoryMongo,
+} from "../helpers/in-memory-mongo";
 import { generateToken } from "../../src/app/utils/jwt";
 import { IsActive, UserRole } from "../../src/app/modules/user/user.interface";
 
-describe("Workshop CRUD", () => {
-  let mongoServer: MongoMemoryReplSet;
-  let agent: any;
+describe.skipIf(!inMemoryMongoAvailable)("Workshop CRUD", () => {
+  let mongoServer: MongoMemoryReplSet | undefined;
   let adminToken: string;
   let instructorToken: string;
   let categoryId: string;
@@ -36,7 +39,6 @@ describe("Workshop CRUD", () => {
   let workshopId: string;
 
   beforeAll(async () => {
-    agent = request.agent(app);
     mongoServer = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
     const uri = mongoServer.getUri();
     await mongoose.connect(uri);
@@ -89,12 +91,12 @@ describe("Workshop CRUD", () => {
 
     const level = await Level.create({ name: "Advanced" });
     levelId = level._id.toString();
-  });
+  }, 60_000);
 
   afterAll(async () => {
     await mongoose.disconnect();
-    await mongoServer.stop();
-  });
+    await stopInMemoryMongo(mongoServer);
+  }, 60_000);
 
   describe("POST /workshop/create", () => {
     it("should create a workshop as admin", async () => {

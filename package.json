@@ -4,9 +4,10 @@
   "description": "A production-ready, highly secure, and scalable Node.js/TypeScript backend. Featuring RBAC, automated OTP verification via Redis, SSLCommerz integration, BullMQ background jobs, Pino structured logging, real-time audit trails, and Prometheus-based observability.",
   "main": "./dist/server.js",
   "scripts": {
-    "test": "bun test tests/",
+    "test": "bun test tests/ --timeout 60000",
     "dev": "bun --watch ./src/server.ts",
-    "lint": "tsc --noEmit",
+    "lint": "eslint src tests",
+    "typecheck": "tsc --noEmit",
     "build": "tsc -p tsconfig.build.json && cp -r src/app/utils/templates dist/app/utils/",
     "start": "bun dist/server.js",
     "docker:up": "docker compose up --build",
@@ -44,7 +45,7 @@
     "eslint": "^10.6.0",
     "mongodb-memory-server": "^11.2.0",
     "supertest": "^7.2.2",
-    "typescript": "^7.0.2",
+    "typescript": "^5.9.3",
     "typescript-eslint": "^8.63.0"
   },
   "dependencies": {
