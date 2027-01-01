@@ -2,6 +2,7 @@ import { StatusCodes } from "http-status-codes";
 import { Types } from "mongoose";
 import AppError from "../../errorHelpers/AppError.js";
 import auditLogger from "../../utils/auditLogger.js";
+import { normalizePagination } from "../../utils/pagination.js";
 import { AuditAction } from "../audit/audit.interface.js";
 import { ENROLLMENT_STATUS } from "../enrollment/enrollment.interface.js";
 import Enrollment from "../enrollment/enrollment.model.js";
@@ -94,7 +95,15 @@ const getWorkshopReviews = async (
     throw new AppError(StatusCodes.NOT_FOUND, "Workshop not found");
   }
 
-  return await ReviewRepository.findByWorkshop(workshopId, page, limit, sort);
+  // Cap page size like every other list endpoint (max 100); previously
+  // ?limit=100000 returned an unbounded populated list.
+  const normalized = normalizePagination(page, limit);
+  return await ReviewRepository.findByWorkshop(
+    workshopId,
+    normalized.page,
+    normalized.limit,
+    sort,
+  );
 };
 
 const getWorkshopReviewStats = async (

@@ -2,12 +2,26 @@ import { StatusCodes } from "http-status-codes";
 import { deleteImageFromCloudinary } from "../../config/cloudinary.config.js";
 import AppError from "../../errorHelpers/AppError.js";
 import logger from "../../utils/logger.js";
+import {
+  buildCatalogCacheKey,
+  getCachedCatalog,
+  invalidateCatalogCache,
+  setCachedCatalog,
+} from "../../utils/catalogCache.js";
 import QueryBuilder from "../../utils/queryBuilder.js";
 import { ISoftDelete } from "../../utils/softDeletePlugin.js";
 import { WorkShop } from "../workshop/workshop.model.js";
 import { categorySearchableFields } from "./category.constant.js";
 import { ICategory } from "./category.interface.js";
 import { Category } from "./category.model.js";
+
+// Categories are public catalog data that changes rarely: 120s TTL with
+// invalidation on every category mutation (TTL is only the backstop).
+const CATEGORY_CACHE_TTL = 120;
+
+const invalidateCategoryCache = async () => {
+  await invalidateCatalogCache("categories:*");
+};
 
 const createCategory = async (payload: ICategory) => {
   if (typeof payload.name !== "string") {
@@ -32,20 +46,30 @@ const createCategory = async (payload: ICategory) => {
     .replace(/^-|-$/g, "");
 
   const category = await Category.create({ ...payload, slug });
+  await invalidateCategoryCache();
   return category;
 };
 
 const getSingleCategory = async (slug: string) => {
-  const category = await Category.findOne({ slug });
+  const cacheKey = `categories:detail:${slug}`;
+  const cached = await getCachedCatalog<{ data: ICategory }>(cacheKey);
+  if (cached) return cached;
+
+  const category = await Category.findOne({ slug }).lean();
   if (!category) {
     throw new AppError(StatusCodes.NOT_FOUND, "Category not found");
   }
-  return {
-    data: category,
-  };
+  const result = { data: category as unknown as ICategory };
+  await setCachedCatalog(cacheKey, result, CATEGORY_CACHE_TTL);
+  return result;
 };
 
 const getAllCategories = async (query: Record<string, string>) => {
+  const cacheKey = buildCatalogCacheKey("categories:list", query);
+  const cached =
+    await getCachedCatalog<{ data: ICategory[]; meta: { page: number; limit: number; total: number; totalPage: number } }>(cacheKey);
+  if (cached) return cached;
+
   const queryBuilder = new QueryBuilder(Category.find(), query);
 
   const categoriesData = queryBuilder
@@ -61,10 +85,9 @@ const getAllCategories = async (query: Record<string, string>) => {
     queryBuilder.getMeta(),
   ]);
 
-  return {
-    data,
-    meta,
-  };
+  const result = { data, meta };
+  await setCachedCatalog(cacheKey, result, CATEGORY_CACHE_TTL);
+  return result;
 };
 
 const updateCategory = async (id: string, payload: Partial<ICategory>) => {
@@ -143,6 +166,8 @@ const updateCategory = async (id: string, payload: Partial<ICategory>) => {
     throw new AppError(StatusCodes.NOT_FOUND, "Category not found");
   }
 
+  await invalidateCategoryCache();
+
   if (payload.thumbnail && existingCategory.thumbnail) {
     try {
       await deleteImageFromCloudinary(existingCategory.thumbnail);
@@ -178,6 +203,7 @@ const deleteCategory = async (id: string) => {
   }
 
   await (existingCategory as unknown as ISoftDelete).softDelete();
+  await invalidateCategoryCache();
   return null;
 };
 

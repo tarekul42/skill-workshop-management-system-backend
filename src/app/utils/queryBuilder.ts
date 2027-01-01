@@ -1,5 +1,6 @@
 import { Query } from "mongoose";
 import { excludeFields } from "../constants.js";
+import { normalizePagination } from "./pagination.js";
 
 // Fields that must never be settable as a filter nor projectable via ?fields=
 const FORBIDDEN_FIELDS = new Set([
@@ -101,9 +102,10 @@ class QueryBuilder<T> {
   }
 
   paginate(): this {
-    const page = Math.max(1, Number(this.query.page) || 1);
-    const limit = Math.min(100, Math.max(1, Number(this.query.limit) || 10));
-    const skip = (page - 1) * limit;
+    const { limit, skip } = normalizePagination(
+      this.query.page,
+      this.query.limit,
+    );
 
     this.modelQuery = this.modelQuery.skip(skip).limit(limit);
 
@@ -124,8 +126,12 @@ class QueryBuilder<T> {
       this.modelQuery.getFilter(),
     );
 
-    const page = Number(this.query.page) || 1;
-    const limit = Math.max(1, Number(this.query.limit) || 10);
+    // Same normalization as paginate(), so meta.limit never reports a
+    // larger page size than the one actually applied to the data.
+    const { page, limit } = normalizePagination(
+      this.query.page,
+      this.query.limit,
+    );
 
     const totalPage = Math.ceil(totalDocuments / limit);
 
