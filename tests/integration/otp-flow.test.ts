@@ -19,11 +19,15 @@ import app from "../../src/app";
 import { connectRedis, redisClient } from "../../src/app/config/redis.config";
 import User from "../../src/app/modules/user/user.model";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
+import {
+  inMemoryMongoAvailable,
+  stopInMemoryMongo,
+} from "../helpers/in-memory-mongo";
 import { IsActive, UserRole } from "../../src/app/modules/user/user.interface";
 import bcrypt from "bcryptjs";
 
-describe("OTP Flow", () => {
-  let mongoServer: MongoMemoryReplSet;
+describe.skipIf(!inMemoryMongoAvailable)("OTP Flow", () => {
+  let mongoServer: MongoMemoryReplSet | undefined;
   let agent: any;
 
   beforeAll(async () => {
@@ -37,7 +41,7 @@ describe("OTP Flow", () => {
     spyOn(redisClient, "get").mockImplementation((key: any) =>
       Promise.resolve(redisStore.get(String(key)) ?? null),
     );
-    spyOn(redisClient, "set").mockImplementation((key: any, value: any, opts?: any) => {
+    spyOn(redisClient, "set").mockImplementation((key: any, value: any, _opts?: any) => {
       redisStore.set(String(key), value as string);
       return Promise.resolve("OK");
     });
@@ -69,12 +73,12 @@ describe("OTP Flow", () => {
       isVerified: false,
       isActive: IsActive.ACTIVE,
     });
-  });
+  }, 60_000);
 
   afterAll(async () => {
     await mongoose.disconnect();
-    await mongoServer.stop();
-  });
+    await stopInMemoryMongo(mongoServer);
+  }, 60_000);
 
   describe("POST /otp/send", () => {
     it("should send OTP to unverified user", async () => {

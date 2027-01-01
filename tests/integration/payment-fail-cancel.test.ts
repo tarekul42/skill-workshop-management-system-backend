@@ -21,6 +21,10 @@ import { Level, WorkShop } from "../../src/app/modules/workshop/workshop.model";
 import Enrollment from "../../src/app/modules/enrollment/enrollment.model";
 import Payment from "../../src/app/modules/payment/payment.model";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
+import {
+  inMemoryMongoAvailable,
+  stopInMemoryMongo,
+} from "../helpers/in-memory-mongo";
 import { ENROLLMENT_STATUS } from "../../src/app/modules/enrollment/enrollment.interface";
 import { PAYMENT_STATUS } from "../../src/app/modules/payment/payment.interface";
 import { generateToken } from "../../src/app/utils/jwt";
@@ -28,8 +32,8 @@ import { IsActive, UserRole } from "../../src/app/modules/user/user.interface";
 import bcrypt from "bcryptjs";
 import * as sslServiceModule from "../../src/app/modules/sslCommerz/sslCommerz.service";
 
-describe("Payment Fail / Cancel", () => {
-  let mongoServer: MongoMemoryReplSet;
+describe.skipIf(!inMemoryMongoAvailable)("Payment Fail / Cancel", () => {
+  let mongoServer: MongoMemoryReplSet | undefined;
   let agent: any;
   let userToken: string;
   let userId: string;
@@ -107,7 +111,7 @@ describe("Payment Fail / Cancel", () => {
     enrollmentId = enrollmentRes.body.data.enrollment._id;
 
     // Init payment to get transaction ID
-    const paymentRes = await agent
+    await agent
       .post(`/api/v1/payment/init-payment/${enrollmentId}`)
       .set("Authorization", `Bearer ${userToken}`)
       .send({});
@@ -120,12 +124,12 @@ describe("Payment Fail / Cancel", () => {
     await WorkShop.syncIndexes();
     await Enrollment.syncIndexes();
     await Payment.syncIndexes();
-  });
+  }, 60_000);
 
   afterAll(async () => {
     await mongoose.disconnect();
-    await mongoServer.stop();
-  });
+    await stopInMemoryMongo(mongoServer);
+  }, 60_000);
 
   describe("Payment Fail", () => {
     it("1. Should fail an unpaid payment", async () => {
@@ -195,7 +199,7 @@ describe("Payment Fail / Cancel", () => {
 
       const payment = await Payment.findOne({ enrollment: eId });
       cancelTxnId = payment!.transactionId;
-    });
+    }, 60_000);
 
     it("4. Should cancel an unpaid payment", async () => {
       const res = await agent.get(
@@ -206,7 +210,7 @@ describe("Payment Fail / Cancel", () => {
       const updatedPayment = await Payment.findOne({ transactionId: cancelTxnId });
       expect(updatedPayment?.status).toBe(PAYMENT_STATUS.CANCELLED);
 
-      const updatedEnrollment = await Enrollment.findOne({
+      await Enrollment.findOne({
         transactionId: cancelTxnId,
       });
     });

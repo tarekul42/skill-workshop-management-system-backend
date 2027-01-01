@@ -1,6 +1,10 @@
 import { describe, expect, it, beforeAll, afterAll } from "bun:test";
 import mongoose from "mongoose";
 import { MongoMemoryServer } from "mongodb-memory-server";
+import {
+  inMemoryMongoAvailable,
+  stopInMemoryMongo,
+} from "../helpers/in-memory-mongo";
 import { model, Schema } from "mongoose";
 import QueryBuilder from "../../src/app/utils/queryBuilder";
 
@@ -20,8 +24,8 @@ const testSchema = new Schema<ITestDoc>({
 
 const TestModel = model<ITestDoc>("TestDoc", testSchema);
 
-describe("QueryBuilder", () => {
-  let mongoServer: MongoMemoryServer;
+describe.skipIf(!inMemoryMongoAvailable)("QueryBuilder", () => {
+  let mongoServer: MongoMemoryServer | undefined;
 
   beforeAll(async () => {
     mongoServer = await MongoMemoryServer.create();
@@ -32,12 +36,12 @@ describe("QueryBuilder", () => {
       { name: "Bob", email: "bob@test.com", age: 25, isActive: true },
       { name: "Charlie", email: "charlie@test.com", age: 35, isActive: false },
     ]);
-  });
+  }, 60_000);
 
   afterAll(async () => {
     await mongoose.disconnect();
-    await mongoServer.stop();
-  });
+    await stopInMemoryMongo(mongoServer);
+  }, 60_000);
 
   it("should filter documents", async () => {
     const qb = new QueryBuilder(

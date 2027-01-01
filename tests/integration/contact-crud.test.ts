@@ -11,15 +11,18 @@ import request from "supertest";
 import app from "../../src/app";
 import { connectRedis, redisClient } from "../../src/app/config/redis.config";
 import User from "../../src/app/modules/user/user.model";
-import Contact from "../../src/app/modules/contact/contact.model";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
+import {
+  inMemoryMongoAvailable,
+  stopInMemoryMongo,
+} from "../helpers/in-memory-mongo";
 import { generateToken } from "../../src/app/utils/jwt";
 import envVariables from "../../src/app/config/env";
 import { IsActive, UserRole } from "../../src/app/modules/user/user.interface";
 import bcrypt from "bcryptjs";
 
-describe("Contact CRUD", () => {
-  let mongoServer: MongoMemoryReplSet;
+describe.skipIf(!inMemoryMongoAvailable)("Contact CRUD", () => {
+  let mongoServer: MongoMemoryReplSet | undefined;
   let agent: any;
   let adminToken: string;
   let adminId: string;
@@ -58,12 +61,12 @@ describe("Contact CRUD", () => {
       envVariables.JWT_ACCESS_SECRET,
       envVariables.JWT_ACCESS_EXPIRES,
     );
-  });
+  }, 60_000);
 
   afterAll(async () => {
     await mongoose.disconnect();
-    await mongoServer.stop();
-  });
+    await stopInMemoryMongo(mongoServer);
+  }, 60_000);
 
   describe("POST /contact (public)", () => {
     it("should create a contact message", async () => {

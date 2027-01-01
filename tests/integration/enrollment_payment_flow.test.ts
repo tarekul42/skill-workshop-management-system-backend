@@ -25,6 +25,10 @@ import User from "../../src/app/modules/user/user.model";
 import { Level, WorkShop } from "../../src/app/modules/workshop/workshop.model";
 
 import { MongoMemoryReplSet } from "mongodb-memory-server";
+import {
+  inMemoryMongoAvailable,
+  stopInMemoryMongo,
+} from "../helpers/in-memory-mongo";
 import { ENROLLMENT_STATUS } from "../../src/app/modules/enrollment/enrollment.interface";
 import Enrollment from "../../src/app/modules/enrollment/enrollment.model";
 import { PAYMENT_STATUS } from "../../src/app/modules/payment/payment.interface";
@@ -68,13 +72,13 @@ const cloudinarySpy = spyOn(
   "uploadBufferToCloudinary",
 ).mockResolvedValue({ secure_url: "https://mocked-cloudinary-url.com/invoice.pdf" } as any);
 
-describe("Integration: Enrollment -> Payment Flow", () => {
+describe.skipIf(!inMemoryMongoAvailable)("Integration: Enrollment -> Payment Flow", () => {
   let userToken: string;
   let userId: string;
   let workshopId: string;
   let enrollmentId: string;
   let transactionId: string;
-  let mongoServer: MongoMemoryReplSet;
+  let mongoServer: MongoMemoryReplSet | undefined;
 
   // Change type to any to bypass supertest types bug
   let agent: any;
@@ -152,7 +156,7 @@ describe("Integration: Enrollment -> Payment Flow", () => {
     await Payment.syncIndexes();
 
     await new Promise((resolve) => setTimeout(resolve, 500));
-  });
+  }, 60_000);
 
   afterAll(async () => {
     // Cleanup mocks
@@ -164,11 +168,9 @@ describe("Integration: Enrollment -> Payment Flow", () => {
 
     // Close connections
     await mongoose.disconnect();
-    if (mongoServer) {
-      await mongoServer.stop();
-    }
+    await stopInMemoryMongo(mongoServer);
     // We mocked redisClient.connect, no need to disconnect a blocked client. But we can restore.
-  });
+  }, 60_000);
 
   it("1. Should successfully enroll the student in a workshop", async () => {
     const response = await agent

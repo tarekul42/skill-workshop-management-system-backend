@@ -25,6 +25,10 @@ import User from "../../src/app/modules/user/user.model";
 import { Level, WorkShop } from "../../src/app/modules/workshop/workshop.model";
 
 import { MongoMemoryReplSet } from "mongodb-memory-server";
+import {
+  inMemoryMongoAvailable,
+  stopInMemoryMongo,
+} from "../helpers/in-memory-mongo";
 import Enrollment from "../../src/app/modules/enrollment/enrollment.model";
 import Payment from "../../src/app/modules/payment/payment.model";
 import { generateToken } from "../../src/app/utils/jwt";
@@ -42,9 +46,9 @@ const sslInitSpy = spyOn(
 
 const mailQueueSpy = spyOn(mailQueue, "add").mockResolvedValue({} as any);
 
-describe("Integration: Concurrent Enrollment Race Condition", () => {
+describe.skipIf(!inMemoryMongoAvailable)("Integration: Concurrent Enrollment Race Condition", () => {
   let workshopId: string;
-  let mongoServer: MongoMemoryReplSet;
+  let mongoServer: MongoMemoryReplSet | undefined;
 
   beforeAll(async () => {
     mongoServer = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
@@ -85,16 +89,14 @@ describe("Integration: Concurrent Enrollment Race Condition", () => {
     await User.syncIndexes();
 
     await new Promise((resolve) => setTimeout(resolve, 500));
-  });
+  }, 60_000);
 
   afterAll(async () => {
     sslInitSpy.mockRestore();
     mailQueueSpy.mockRestore();
     await mongoose.disconnect();
-    if (mongoServer) {
-      await mongoServer.stop();
-    }
-  });
+    await stopInMemoryMongo(mongoServer);
+  }, 60_000);
 
   it("should allow exactly 2 enrollments when 10 concurrent students try to book 2 seats", async () => {
     // Create 10 student users concurrently

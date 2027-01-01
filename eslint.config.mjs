@@ -25,4 +25,12 @@ export default defineConfig(
       "no-console": "warn",
     },
   },
+  {
+    // Tests assert on values they just created; non-null assertions are
+    // the idiomatic way to express that and fail loudly if wrong.
+    files: ["tests/**/*.ts"],
+    rules: {
+      "@typescript-eslint/no-non-null-assertion": "off",
+    },
+  },
 );
