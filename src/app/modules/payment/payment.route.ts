@@ -5,7 +5,7 @@ import {
   adminCrudLimiter,
   authLimiter,
   ipnLimiter,
-  publicLimiter,
+  publicWriteLimiter,
 } from "../../utils/rateLimiter.js";
 import { UserRole } from "../user/user.interface.js";
 import PaymentController from "./payment.controller.js";
@@ -89,8 +89,8 @@ router.post(
  */
 router
   .route("/success")
-  .get(publicLimiter, PaymentController.successPayment)
-  .post(publicLimiter, PaymentController.successPayment);
+  .get(publicWriteLimiter, PaymentController.successPayment)
+  .post(publicWriteLimiter, PaymentController.successPayment);
 
 /**
  * @openapi
@@ -116,8 +116,8 @@ router
  */
 router
   .route("/fail")
-  .get(publicLimiter, PaymentController.failPayment)
-  .post(publicLimiter, PaymentController.failPayment);
+  .get(publicWriteLimiter, PaymentController.failPayment)
+  .post(publicWriteLimiter, PaymentController.failPayment);
 
 /**
  * @openapi
@@ -143,8 +143,8 @@ router
  */
 router
   .route("/cancel")
-  .get(publicLimiter, PaymentController.cancelPayment)
-  .post(publicLimiter, PaymentController.cancelPayment);
+  .get(publicWriteLimiter, PaymentController.cancelPayment)
+  .post(publicWriteLimiter, PaymentController.cancelPayment);
 
 /**
  * @openapi

@@ -68,6 +68,11 @@ interface IEnvConfig {
     MAIL_WORKER_CONCURRENCY: number;
     MAIL_QUEUE_ADD_TIMEOUT_MS: number;
   };
+  RATE_LIMIT: {
+    RATE_LIMIT_PUBLIC_PER_MIN: number;
+    RATE_LIMIT_PUBLIC_WRITE_PER_MIN: number;
+    RATE_LIMIT_GENERAL_PER_MIN: number;
+  };
   CSRF_SECRET: string;
   RESET_PASSWORD_SECRET: string;
   METRICS_API_KEY: string;
@@ -160,6 +165,74 @@ export const resolveMailConfig = (
     RUN_WORKER: runWorker,
     MAIL_WORKER_CONCURRENCY: concurrency,
     MAIL_QUEUE_ADD_TIMEOUT_MS: queueAddTimeoutMs,
+  };
+};
+
+export interface IRateLimitConfig {
+  RATE_LIMIT_PUBLIC_PER_MIN: number;
+  RATE_LIMIT_PUBLIC_WRITE_PER_MIN: number;
+  RATE_LIMIT_GENERAL_PER_MIN: number;
+}
+
+/**
+ * Resolves the configurable rate limits (requests per minute per
+ * IP+path; see utils/rateLimiter.ts).
+ *
+ * Public catalog GETs are Redis-cached and cheap, and their traffic
+ * concentrates on shared IPs (office/campus NAT, and the frontend's
+ * server-side prefetch egress IP serving every visitor), so the old
+ * 10/min cap 429'd legitimate browsing. 300/min = 5 req/s per IP+path
+ * leaves NAT/prefetch headroom while still bounding scraping; the
+ * load test measured >4,000 cached req/s on one instance, so this is
+ * an abuse bound, not a capacity limit. Public writes (contact form,
+ * payment callbacks) stay at the previous strict 10/min.
+ *
+ * generalLimiter stacks in front of every /api route, so it must not
+ * sit below the public limit or it silently re-caps the catalog; that
+ * misconfiguration throws at boot instead.
+ */
+export const resolveRateLimitConfig = (
+  env: Record<string, string | undefined>,
+): IRateLimitConfig => {
+  const publicPerMin = parsePositiveIntEnv(
+    "RATE_LIMIT_PUBLIC_PER_MIN",
+    env.RATE_LIMIT_PUBLIC_PER_MIN,
+    300,
+  );
+  if (publicPerMin > 10_000) {
+    throw new Error(
+      `RATE_LIMIT_PUBLIC_PER_MIN must not exceed 10000 (got: ${publicPerMin})`,
+    );
+  }
+  const publicWritePerMin = parsePositiveIntEnv(
+    "RATE_LIMIT_PUBLIC_WRITE_PER_MIN",
+    env.RATE_LIMIT_PUBLIC_WRITE_PER_MIN,
+    10,
+  );
+  if (publicWritePerMin > 1_000) {
+    throw new Error(
+      `RATE_LIMIT_PUBLIC_WRITE_PER_MIN must not exceed 1000 (got: ${publicWritePerMin})`,
+    );
+  }
+  const generalPerMin = parsePositiveIntEnv(
+    "RATE_LIMIT_GENERAL_PER_MIN",
+    env.RATE_LIMIT_GENERAL_PER_MIN,
+    600,
+  );
+  if (generalPerMin > 20_000) {
+    throw new Error(
+      `RATE_LIMIT_GENERAL_PER_MIN must not exceed 20000 (got: ${generalPerMin})`,
+    );
+  }
+  if (generalPerMin < publicPerMin) {
+    throw new Error(
+      `RATE_LIMIT_GENERAL_PER_MIN (${generalPerMin}) must be at least RATE_LIMIT_PUBLIC_PER_MIN (${publicPerMin}); the general limiter stacks in front of the public limiter and would silently re-cap it`,
+    );
+  }
+  return {
+    RATE_LIMIT_PUBLIC_PER_MIN: publicPerMin,
+    RATE_LIMIT_PUBLIC_WRITE_PER_MIN: publicWritePerMin,
+    RATE_LIMIT_GENERAL_PER_MIN: generalPerMin,
   };
 };
 
@@ -337,6 +410,7 @@ const loadEnvVariables = (): IEnvConfig => {
         process.env.REDIS_TLS === "true" || process.env.REDIS_TLS === "1",
     },
     MAIL: resolveMailConfig(process.env),
+    RATE_LIMIT: resolveRateLimitConfig(process.env),
     CSRF_SECRET: process.env.CSRF_SECRET as string,
     RESET_PASSWORD_SECRET:
       (process.env.RESET_PASSWORD_SECRET as string) ||
