@@ -14,6 +14,7 @@ const makeFakeClient = (
   return {
     store,
     isOpen: true,
+    isReady: true,
     get: async (key) => store.get(key) ?? null,
     set: async (key, value) => {
       store.set(key, value);
@@ -104,6 +105,50 @@ describe("catalogCache", () => {
     expect(deleted).toBe(2);
     expect(await getCachedCatalog("workshops:list:page=1", client)).toBeNull();
     expect(await getCachedCatalog("categories:list", client)).toEqual({});
+  });
+
+  it("skips Redis when open but not ready (reconnecting stall case)", async () => {
+    let touched = false;
+    const client = makeFakeClient({
+      isOpen: true,
+      isReady: false,
+      get: async () => {
+        touched = true;
+        return null;
+      },
+      set: async () => {
+        touched = true;
+        return "OK";
+      },
+    });
+    expect(await getCachedCatalog("k", client)).toBeNull();
+    await setCachedCatalog("k", {}, 60, client);
+    expect(await invalidateCatalogCache("workshops:*", client)).toBe(0);
+    expect(touched).toBe(false);
+  });
+
+  it("fails fast when Redis is ready but hangs (timeout race)", async () => {
+    const hang = () =>
+      new Promise<never>((resolve) => {
+        const timer = setTimeout(() => resolve(undefined as never), 60_000) as
+          ReturnType<typeof setTimeout> & { unref?: () => void };
+        timer.unref?.();
+      });
+    const client = makeFakeClient({
+      get: hang,
+      set: hang,
+      scanIterator: async function* () {
+        await hang();
+        yield "workshops:list";
+      },
+    });
+    const start = Date.now();
+    expect(await getCachedCatalog("k", client)).toBeNull();
+    await setCachedCatalog("k", {}, 60, client);
+    expect(await invalidateCatalogCache("workshops:*", client)).toBe(0);
+    // 150ms read + 150ms write + 600ms invalidation budget, with slack.
+    // The bug this guards against waited ~10s per command.
+    expect(Date.now() - start).toBeLessThan(3000);
   });
 
   it("invalidation failure is best-effort, never throws", async () => {

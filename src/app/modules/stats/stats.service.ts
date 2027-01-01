@@ -1,5 +1,7 @@
-import { redisClient } from "../../config/redis.config.js";
-import logger from "../../utils/logger.js";
+import {
+  getCachedCatalog,
+  setCachedCatalog,
+} from "../../utils/catalogCache.js";
 import Enrollment from "../enrollment/enrollment.model.js";
 import { PAYMENT_STATUS } from "../payment/payment.interface.js";
 import Payment from "../payment/payment.model.js";
@@ -10,12 +12,8 @@ import { WorkShop } from "../workshop/workshop.model.js";
 const getUsersStats = async () => {
   const CACHE_KEY = "stats:admin:users";
   const CACHE_TTL = 300;
-  try {
-    const cached = await redisClient.get(CACHE_KEY);
-    if (cached) return JSON.parse(cached);
-  } catch (err) {
-    logger.warn({ msg: "Stats cache read failed, falling through to DB", err });
-  }
+  const cached = await getCachedCatalog<Record<string, unknown>>(CACHE_KEY);
+  if (cached) return cached;
 
   const now = new Date();
   const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
@@ -83,23 +81,15 @@ const getUsersStats = async () => {
     newUsersInLastThirtyDays,
     usersByRole,
   };
-  try {
-    await redisClient.set(CACHE_KEY, JSON.stringify(result), { EX: CACHE_TTL });
-  } catch (err) {
-    logger.warn({ msg: "Stats cache write failed", err });
-  }
+  await setCachedCatalog(CACHE_KEY, result, CACHE_TTL);
   return result;
 };
 
 const getWorkshopStats = async () => {
   const CACHE_KEY = "stats:admin:workshops";
   const CACHE_TTL = 300;
-  try {
-    const cached = await redisClient.get(CACHE_KEY);
-    if (cached) return JSON.parse(cached);
-  } catch (err) {
-    logger.warn({ msg: "Stats cache read failed, falling through to DB", err });
-  }
+  const cached = await getCachedCatalog<Record<string, unknown>>(CACHE_KEY);
+  if (cached) return cached;
 
   const totalWorkshopPromise = WorkShop.countDocuments({
     isDeleted: { $ne: true },
@@ -229,23 +219,15 @@ const getWorkshopStats = async () => {
     totalWorkshopByCategory,
     totalHighestEnrolledWorkshop,
   };
-  try {
-    await redisClient.set(CACHE_KEY, JSON.stringify(result), { EX: CACHE_TTL });
-  } catch (err) {
-    logger.warn({ msg: "Stats cache write failed", err });
-  }
+  await setCachedCatalog(CACHE_KEY, result, CACHE_TTL);
   return result;
 };
 
 const getEnrollmentStats = async () => {
   const CACHE_KEY = "stats:admin:enrollments";
   const CACHE_TTL = 300;
-  try {
-    const cached = await redisClient.get(CACHE_KEY);
-    if (cached) return JSON.parse(cached);
-  } catch (err) {
-    logger.warn({ msg: "Stats cache read failed, falling through to DB", err });
-  }
+  const cached = await getCachedCatalog<Record<string, unknown>>(CACHE_KEY);
+  if (cached) return cached;
 
   const now = new Date();
   const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
@@ -357,23 +339,15 @@ const getEnrollmentStats = async () => {
     enrollmentsLastThirtyDays,
     totalEnrollmentByUniqueUsers,
   };
-  try {
-    await redisClient.set(CACHE_KEY, JSON.stringify(result), { EX: CACHE_TTL });
-  } catch (err) {
-    logger.warn({ msg: "Stats cache write failed", err });
-  }
+  await setCachedCatalog(CACHE_KEY, result, CACHE_TTL);
   return result;
 };
 
 const getPaymentStats = async () => {
   const CACHE_KEY = "stats:admin:payments";
   const CACHE_TTL = 300;
-  try {
-    const cached = await redisClient.get(CACHE_KEY);
-    if (cached) return JSON.parse(cached);
-  } catch (err) {
-    logger.warn({ msg: "Stats cache read failed, falling through to DB", err });
-  }
+  const cached = await getCachedCatalog<Record<string, unknown>>(CACHE_KEY);
+  if (cached) return cached;
 
   const totalPaymentPromise = Payment.countDocuments();
 
@@ -443,23 +417,15 @@ const getPaymentStats = async () => {
     avgPaymentAmount,
     paymentGatewayData,
   };
-  try {
-    await redisClient.set(CACHE_KEY, JSON.stringify(result), { EX: CACHE_TTL });
-  } catch (err) {
-    logger.warn({ msg: "Stats cache write failed", err });
-  }
+  await setCachedCatalog(CACHE_KEY, result, CACHE_TTL);
   return result;
 };
 
 const getTrends = async () => {
   const CACHE_KEY = "stats:admin:trends";
   const CACHE_TTL = 300;
-  try {
-    const cached = await redisClient.get(CACHE_KEY);
-    if (cached) return JSON.parse(cached);
-  } catch (err) {
-    logger.warn({ msg: "Stats cache read failed, falling through to DB", err });
-  }
+  const cached = await getCachedCatalog<Record<string, unknown>>(CACHE_KEY);
+  if (cached) return cached;
 
   const now = new Date();
 
@@ -538,11 +504,7 @@ const getTrends = async () => {
     revenueTrends,
     userTrends,
   };
-  try {
-    await redisClient.set(CACHE_KEY, JSON.stringify(result), { EX: CACHE_TTL });
-  } catch (err) {
-    logger.warn({ msg: "Stats cache write failed", err });
-  }
+  await setCachedCatalog(CACHE_KEY, result, CACHE_TTL);
   return result;
 };
 
@@ -552,12 +514,8 @@ const getAdminDashboard = async () => {
   const CACHE_KEY = "stats:admin:dashboard";
   const CACHE_TTL = 300;
 
-  try {
-    const cached = await redisClient.get(CACHE_KEY);
-    if (cached) return JSON.parse(cached);
-  } catch (err) {
-    logger.warn({ msg: "Stats cache write failed", err });
-  }
+  const cached = await getCachedCatalog<Record<string, unknown>>(CACHE_KEY);
+  if (cached) return cached;
 
   const [users, workshops, enrollments, payments, trends] = await Promise.all([
     getUsersStats(),
@@ -575,11 +533,7 @@ const getAdminDashboard = async () => {
     trends,
   };
 
-  try {
-    await redisClient.set(CACHE_KEY, JSON.stringify(result), { EX: CACHE_TTL });
-  } catch (err) {
-    logger.warn({ msg: "Stats cache write failed", err });
-  }
+  await setCachedCatalog(CACHE_KEY, result, CACHE_TTL);
 
   return result;
 };
