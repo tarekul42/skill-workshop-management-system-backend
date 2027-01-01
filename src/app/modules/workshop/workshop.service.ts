@@ -1,10 +1,15 @@
 import { StatusCodes } from "http-status-codes";
 import { JwtPayload } from "jsonwebtoken";
 import { deleteImageFromCloudinary } from "../../config/cloudinary.config.js";
-import { redisClient } from "../../config/redis.config.js";
 import AppError from "../../errorHelpers/AppError.js";
 import auditLogger from "../../utils/auditLogger.js";
 import logger from "../../utils/logger.js";
+import {
+  buildCatalogCacheKey,
+  getCachedCatalog,
+  invalidateCatalogCache,
+  setCachedCatalog,
+} from "../../utils/catalogCache.js";
 import QueryBuilder from "../../utils/queryBuilder.js";
 import { ISoftDelete } from "../../utils/softDeletePlugin.js";
 import { AuditAction } from "../audit/audit.interface.js";
@@ -16,32 +21,19 @@ import {
 import { ILevel, IWorkshop } from "./workshop.interface.js";
 import { Level, WorkShop } from "./workshop.model.js";
 
-/**
- * Invalidates all workshop list cache keys using Redis SCAN.
- */
-const invalidateWorkshopCache = async () => {
-  if (!redisClient.isOpen) return;
-  const pattern = "workshops:list:*";
-  try {
-    const keys: string[] = [];
-    for await (const key of redisClient.scanIterator({
-      MATCH: pattern,
-      COUNT: 100,
-    })) {
-      if (Array.isArray(key)) {
-        keys.push(...key);
-      } else {
-        keys.push(key);
-      }
-    }
+// Public catalog cache TTLs. Workshops change rarely but seat/price edits
+// should show quickly, so 60s (as before); levels change even less, 120s.
+// Write invalidation below is the primary freshness mechanism, TTL is the
+// backstop. Only public, unauthenticated reads are cached.
+const WORKSHOP_CACHE_TTL = 60;
+const LEVEL_CACHE_TTL = 120;
 
-    if (keys.length > 0) {
-      await redisClient.del(keys);
-      logger.info({ msg: `Invalidated ${keys.length} workshop cache keys` });
-    }
-  } catch (err) {
-    logger.warn({ msg: "Failed to invalidate workshop cache", err });
-  }
+const invalidateWorkshopCache = async () => {
+  await invalidateCatalogCache("workshops:*");
+};
+
+const invalidateLevelCache = async () => {
+  await invalidateCatalogCache("levels:*");
 };
 
 const createLevel = async (payload: ILevel) => {
@@ -56,6 +48,7 @@ const createLevel = async (payload: ILevel) => {
   }
 
   const level = await Level.create(payload);
+  await invalidateLevelCache();
 
   await auditLogger({
     action: AuditAction.CREATE,
@@ -67,18 +60,27 @@ const createLevel = async (payload: ILevel) => {
 };
 
 const getSingleLevel = async (id: string) => {
-  const level = await Level.findById(id);
+  const cacheKey = `levels:detail:${id}`;
+  const cached = await getCachedCatalog<{ data: ILevel }>(cacheKey);
+  if (cached) return cached;
+
+  const level = await Level.findById(id).lean();
 
   if (!level) {
     throw new AppError(StatusCodes.NOT_FOUND, "Level not found");
   }
 
-  return {
-    data: level,
-  };
+  const result = { data: level as unknown as ILevel };
+  await setCachedCatalog(cacheKey, result, LEVEL_CACHE_TTL);
+  return result;
 };
 
 const getAllLevels = async (query: Record<string, string>) => {
+  const cacheKey = buildCatalogCacheKey("levels:list", query);
+  const cached =
+    await getCachedCatalog<{ data: ILevel[]; meta: { page: number; limit: number; total: number; totalPage: number } }>(cacheKey);
+  if (cached) return cached;
+
   const queryBuilder = new QueryBuilder(Level.find(), query);
 
   const levels = queryBuilder
@@ -94,10 +96,9 @@ const getAllLevels = async (query: Record<string, string>) => {
     queryBuilder.getMeta(),
   ]);
 
-  return {
-    data,
-    meta,
-  };
+  const result = { data, meta };
+  await setCachedCatalog(cacheKey, result, LEVEL_CACHE_TTL);
+  return result;
 };
 
 const updateLevel = async (id: string, payload: Partial<ILevel>) => {
@@ -131,6 +132,8 @@ const updateLevel = async (id: string, payload: Partial<ILevel>) => {
     returnDocument: "after",
   });
 
+  await invalidateLevelCache();
+
   await auditLogger({
     action: AuditAction.UPDATE,
     collectionName: "Level",
@@ -162,7 +165,9 @@ const deleteLevel = async (id: string) => {
     documentId: existingLevel._id,
   });
 
-  return await (existingLevel as unknown as ISoftDelete).softDelete();
+  const result = await (existingLevel as unknown as ISoftDelete).softDelete();
+  await invalidateLevelCache();
+  return result;
 };
 
 const createWorkshop = async (payload: IWorkshop) => {
@@ -198,31 +203,28 @@ const getSingleWorkshop = async (slug: string) => {
   // Slug-only lookup — the route is /workshop/:slug, not /workshop/:id.
   // Using slugOrId with an $or clause could match an _id when a slug
   // accidentally looks like a valid ObjectId hex string.
-  const workshop = await WorkShop.findOne({ slug }).populate(
-    "createdBy",
-    "name email picture expertise bio",
-  );
+  const cacheKey = `workshops:detail:${slug}`;
+  const cached = await getCachedCatalog<{ data: IWorkshop }>(cacheKey);
+  if (cached) return cached;
+
+  const workshop = await WorkShop.findOne({ slug })
+    .populate("createdBy", "name email picture expertise bio")
+    .lean();
 
   if (!workshop) {
     throw new AppError(StatusCodes.NOT_FOUND, "Workshop not found");
   }
 
-  return {
-    data: workshop,
-  };
+  const result = { data: workshop as unknown as IWorkshop };
+  await setCachedCatalog(cacheKey, result, WORKSHOP_CACHE_TTL);
+  return result;
 };
 
 const getAllWorkshops = async (query: Record<string, string>) => {
-  const cacheKey = `workshops:list:${JSON.stringify(query)}`;
-
-  try {
-    const cachedData = await redisClient.get(cacheKey);
-    if (cachedData) {
-      return JSON.parse(cachedData);
-    }
-  } catch (err) {
-    logger.warn({ msg: "Redis cache GET error", err });
-  }
+  const cacheKey = buildCatalogCacheKey("workshops:list", query);
+  const cached =
+    await getCachedCatalog<{ data: IWorkshop[]; meta: { page: number; limit: number; total: number; totalPage: number } }>(cacheKey);
+  if (cached) return cached;
 
   const queryBuilder = new QueryBuilder(WorkShop.find(), query);
 
@@ -244,13 +246,7 @@ const getAllWorkshops = async (query: Record<string, string>) => {
     meta,
   };
 
-  try {
-    await redisClient.set(cacheKey, JSON.stringify(result), {
-      EX: 60, // cache for 60 seconds
-    });
-  } catch (err) {
-    logger.warn({ msg: "Redis cache SET error", err });
-  }
+  await setCachedCatalog(cacheKey, result, WORKSHOP_CACHE_TTL);
 
   return result;
 };

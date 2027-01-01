@@ -1,6 +1,7 @@
 import type { Server } from "http";
 import mongoose from "mongoose";
 import app from "./app.js";
+import { buildMongooseConnectOptions } from "./app/config/database.config.js";
 import envVariables from "./app/config/env.js";
 import { connectRedis, redisClient } from "./app/config/redis.config.js";
 import { mailQueue } from "./app/jobs/mail.queue.js";
@@ -61,7 +62,10 @@ async function gracefulShutdown(exitCode: number) {
 const startServer = async () => {
   try {
     logger.info({ msg: "Connecting to database...." });
-    await mongoose.connect(envVariables.DATABASE_URL);
+    await mongoose.connect(
+      envVariables.DATABASE_URL,
+      buildMongooseConnectOptions(),
+    );
     logger.info({ msg: "Connected to Database." });
   } catch (error) {
     logger.error({

@@ -7,6 +7,13 @@ interface IEnvConfig {
   NODE_ENV: string;
   DATABASE_URL: string;
   BCRYPT_SALT_ROUND: number;
+  DB: {
+    DB_MAX_POOL_SIZE: number;
+    DB_MIN_POOL_SIZE: number;
+    DB_SERVER_SELECTION_TIMEOUT_MS: number;
+    DB_SOCKET_TIMEOUT_MS: number;
+    DB_IP_FAMILY: 4 | 6 | undefined;
+  };
   JWT_ACCESS_SECRET: string;
   JWT_ACCESS_EXPIRES: string;
   JWT_REFRESH_SECRET: string;
@@ -59,6 +66,35 @@ interface IEnvConfig {
   RESET_PASSWORD_SECRET: string;
   METRICS_API_KEY: string;
 }
+
+/**
+ * Parses an optional positive-integer env var. Unset/empty returns the
+ * default; a set-but-invalid value throws at boot instead of silently
+ * running with a pool/timeout the operator did not ask for.
+ */
+export const parsePositiveIntEnv = (
+  name: string,
+  rawValue: string | undefined,
+  defaultValue: number,
+): number => {
+  if (rawValue === undefined || rawValue.trim() === "") return defaultValue;
+  const value = Number(rawValue);
+  if (!Number.isInteger(value) || value < 1) {
+    throw new Error(
+      `${name} must be a positive integer (got: ${rawValue})`,
+    );
+  }
+  return value;
+};
+
+export const parseIpFamilyEnv = (
+  rawValue: string | undefined,
+): 4 | 6 | undefined => {
+  if (rawValue === undefined || rawValue.trim() === "") return undefined;
+  if (rawValue.trim() === "4") return 4;
+  if (rawValue.trim() === "6") return 6;
+  throw new Error(`DB_IP_FAMILY must be 4 or 6 (got: ${rawValue})`);
+};
 
 const loadEnvVariables = (): IEnvConfig => {
   const requiredEnvVariables: string[] = [
@@ -148,6 +184,45 @@ const loadEnvVariables = (): IEnvConfig => {
       return "lax" as const;
     })(),
     FRONTEND_URL: process.env.FRONTEND_URL as string,
+    DB: (() => {
+      // Defaults sized for a single Bun/Express instance: the driver
+      // default maxPoolSize (100) multiplies per instance against Atlas
+      // connection limits, while 20 concurrent queries is well above
+      // what one instance's request handlers can keep busy. Raise via
+      // env when scaling instances or moving to a larger cluster tier.
+      const maxPoolSize = parsePositiveIntEnv(
+        "DB_MAX_POOL_SIZE",
+        process.env.DB_MAX_POOL_SIZE,
+        20,
+      );
+      const minPoolSize = parsePositiveIntEnv(
+        "DB_MIN_POOL_SIZE",
+        process.env.DB_MIN_POOL_SIZE,
+        2,
+      );
+      if (minPoolSize > maxPoolSize) {
+        throw new Error(
+          `DB_MIN_POOL_SIZE (${minPoolSize}) must not exceed DB_MAX_POOL_SIZE (${maxPoolSize})`,
+        );
+      }
+      return {
+        DB_MAX_POOL_SIZE: maxPoolSize,
+        DB_MIN_POOL_SIZE: minPoolSize,
+        // Fail fast (driver default is 30s) so a DB outage surfaces as a
+        // quick 500/health failure instead of hanging every request.
+        DB_SERVER_SELECTION_TIMEOUT_MS: parsePositiveIntEnv(
+          "DB_SERVER_SELECTION_TIMEOUT_MS",
+          process.env.DB_SERVER_SELECTION_TIMEOUT_MS,
+          5_000,
+        ),
+        DB_SOCKET_TIMEOUT_MS: parsePositiveIntEnv(
+          "DB_SOCKET_TIMEOUT_MS",
+          process.env.DB_SOCKET_TIMEOUT_MS,
+          45_000,
+        ),
+        DB_IP_FAMILY: parseIpFamilyEnv(process.env.DB_IP_FAMILY),
+      };
+    })(),
     BACKEND_URL: {
       BACKEND_DEV_URL: process.env.BACKEND_DEV_URL as string,
       BACKEND_PROD_URL: process.env.BACKEND_PROD_URL as string,

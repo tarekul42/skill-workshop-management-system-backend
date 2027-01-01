@@ -3,6 +3,7 @@ import { Types } from "mongoose";
 import AppError from "../../errorHelpers/AppError.js";
 import auditLogger from "../../utils/auditLogger.js";
 import logger from "../../utils/logger.js";
+import { normalizePagination } from "../../utils/pagination.js";
 import QueryBuilder from "../../utils/queryBuilder.js";
 import { sendEmailDirect } from "../../utils/sendEmailDirect.js";
 import { AuditAction } from "../audit/audit.interface.js";
@@ -139,8 +140,20 @@ const createEnrollment = async (
   }
 };
 
-const getUserEnrollments = async (userId: string) => {
+const getUserEnrollments = async (
+  userId: string,
+  query: Record<string, string> = {},
+) => {
+  // Previously unbounded. Now capped at 100 (newest first) with optional
+  // ?page=&limit= for clients that need older enrollments. Response shape
+  // is unchanged: still a plain array, so existing frontend calls without
+  // query params keep working.
+  const { limit, skip } = normalizePagination(query.page, query.limit, 100);
+
   const enrollment = await Enrollment.find({ user: userId })
+    .sort({ createdAt: -1 })
+    .skip(skip)
+    .limit(limit)
     .populate("user", "name email phone")
     .populate("workshop", "title price images location startDate")
     .populate("payment", "status amount transactionId")

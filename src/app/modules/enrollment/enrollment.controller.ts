@@ -26,8 +26,16 @@ const createEnrollment = catchAsync(async (req: Request, res: Response) => {
 const getUserEnrollments = catchAsync(async (req: Request, res: Response) => {
   const decodeToken = req.user as JwtPayload;
 
+  const query: Record<string, string> = {};
+  for (const [key, value] of Object.entries(req.query)) {
+    if (typeof value === "string") {
+      query[key] = value;
+    }
+  }
+
   const enrollments = await EnrollmentService.getUserEnrollments(
     decodeToken.userId,
+    query,
   );
 
   sendResponse(res, {

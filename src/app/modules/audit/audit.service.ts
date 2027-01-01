@@ -1,5 +1,6 @@
 import { StatusCodes } from "http-status-codes";
 import AppError from "../../errorHelpers/AppError.js";
+import { normalizePagination } from "../../utils/pagination.js";
 import AuditLog from "./audit.model.js";
 
 interface AuditQueryParams {
@@ -25,8 +26,8 @@ const toEqFilter = (value: unknown): { $eq: string } | undefined => {
 
 const getAuditLogs = async (params: AuditQueryParams) => {
   const {
-    page = 1,
-    limit = 20,
+    page: rawPage,
+    limit: rawLimit,
     collectionName,
     action,
     performedBy,
@@ -86,7 +87,10 @@ const getAuditLogs = async (params: AuditQueryParams) => {
     }
   }
 
-  const skip = (page - 1) * limit;
+  // Cap page size like every other list endpoint (max 100, default 20);
+  // previously ?limit=100000 returned an unbounded populated list and a
+  // negative page produced a negative skip.
+  const { page, limit, skip } = normalizePagination(rawPage, rawLimit, 20);
 
   const [logs, total] = await Promise.all([
     AuditLog.find(filter)
