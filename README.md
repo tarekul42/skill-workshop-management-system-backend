@@ -194,8 +194,9 @@ Server starts at http://localhost:5000
 | `bun run seed` | Seed database with super admin + demo data |
 | `bun run seed:fresh` | Fresh seed (drops existing data first) |
 | `bun run seed:clear` | Clear all seeded data |
-| `bun run lint` | Run ESLint |
-| `bun run test` | Run tests with Bun test runner |
+| `bun run lint` | Run ESLint over `src` and `tests` |
+| `bun run typecheck` | TypeScript type check without emitting |
+| `bun run test` | Run tests with Bun test runner (works on a fresh clone; test mode supplies dummy env values) |
 | `bun run docker:up` | Start everything via Docker Compose |
 
 ---
