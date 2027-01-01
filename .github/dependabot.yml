@@ -1,0 +1,32 @@
+# Dependabot configuration.
+#
+# Note: Dependabot's npm ecosystem updates package.json but does not
+# regenerate bun.lock. After merging a Dependabot PR, run `bun install`
+# and commit the updated bun.lock (CI installs with --frozen-lockfile).
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+    groups:
+      # Minor and patch updates land in a single grouped PR;
+      # major updates are left ungrouped so each gets its own PR.
+      minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    ignore:
+      # typescript-eslint does not support TypeScript 7 yet; stay on 5.9.x
+      # until it does, then remove this ignore.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
