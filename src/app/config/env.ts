@@ -117,6 +117,22 @@ export const parseBooleanEnv = (
   );
 };
 
+/**
+ * Parses COOKIE_SAMESITE. Explicit strict/lax/none wins. Unset defaults
+ * to "none" in production — the deployed frontend and API live on
+ * different sites (separate vercel.app subdomains are cross-site), so
+ * "lax" cookies are withheld on cross-site POSTs and CSRF validation
+ * always fails. Non-production defaults to "lax".
+ */
+export const parseCookieSameSite = (
+  rawValue: string | undefined,
+  nodeEnv: string | undefined,
+): "strict" | "lax" | "none" => {
+  const raw = rawValue?.trim().toLowerCase();
+  if (raw === "strict" || raw === "lax" || raw === "none") return raw;
+  return nodeEnv === "production" ? "none" : "lax";
+};
+
 export interface IMailConfig {
   USE_BULLMQ: boolean;
   RUN_WORKER: boolean;
@@ -327,11 +343,10 @@ const loadEnvVariables = (): IEnvConfig => {
     GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET as string,
     GOOGLE_CALLBACK_URL: process.env.GOOGLE_CALLBACK_URL as string,
     EXPRESS_SESSION_SECRET: process.env.EXPRESS_SESSION_SECRET as string,
-    COOKIE_SAMESITE: (() => {
-      const raw = (process.env.COOKIE_SAMESITE ?? "lax").toLowerCase();
-      if (raw === "strict" || raw === "none") return raw;
-      return "lax" as const;
-    })(),
+    COOKIE_SAMESITE: parseCookieSameSite(
+      process.env.COOKIE_SAMESITE,
+      process.env.NODE_ENV,
+    ),
     FRONTEND_URL: process.env.FRONTEND_URL as string,
     DB: (() => {
       // Defaults sized for a single Bun/Express instance: the driver

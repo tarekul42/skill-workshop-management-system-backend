@@ -182,7 +182,9 @@ app.use(
     resave: false,
     saveUninitialized: false,
     cookie: {
-      secure: envVariables.NODE_ENV === "production",
+      secure:
+        envVariables.NODE_ENV === "production" ||
+        envVariables.COOKIE_SAMESITE === "none",
       httpOnly: true,
       sameSite: envVariables.COOKIE_SAMESITE,
       maxAge: 24 * 60 * 60 * 1000, // 24 hours
