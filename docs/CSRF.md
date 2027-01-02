@@ -25,7 +25,7 @@ Before making any state-changing requests, you must fetch a fresh CSRF token fro
     "csrfToken": "YOUR_SECRET_TOKEN_HERE"
   }
   ```
-- **Side Effect**: The server will also set a `__csrf` cookie in your browser. This cookie is required for the token to be valid.
+- **Side Effect**: The server will also set a `__csrf` cookie in your browser, plus a session-binding cookie (`__csrf-session`; in production both use the `__Host-` prefix). Both cookies are required for the token to be valid.
 
 ### 2. Include the Token in your Requests
 
