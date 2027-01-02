@@ -4,9 +4,16 @@ import { redisClient } from "../../config/redis.config.js";
 import { mailQueue } from "../../jobs/mail.queue.js";
 import checkAuth from "../../middlewares/checkAuth.js";
 import { healthLimiter } from "../../utils/rateLimiter.js";
+import { withTimeout } from "../../utils/withTimeout.js";
 import { UserRole } from "../user/user.interface.js";
 
 const router = express.Router();
+
+// Redis/BullMQ can hang indefinitely when the connection is unhealthy
+// (e.g. TLS mismatch retry loop). Health checks must fail fast instead
+// of blocking callers — the admin dashboard waits on this endpoint.
+export const HEALTH_CHECK_TIMEOUT_MS = 1500;
+
 
 router.use(healthLimiter);
 
@@ -202,7 +209,7 @@ router.get(
     // Redis memory usage
     try {
       if (redisClient.isOpen) {
-        const info = await redisClient.info("memory");
+        const info = await withTimeout(redisClient.info("memory"), HEALTH_CHECK_TIMEOUT_MS);
         const match = info.match(/used_memory:(\d+)/);
         if (match) {
           redisMemoryBytes = Number(match[1]);
@@ -216,7 +223,7 @@ router.get(
     try {
       if (mongoose.connection.readyState === 1 && mongoose.connection.db) {
         const start = process.hrtime();
-        await mongoose.connection.db.admin().ping();
+        await withTimeout(mongoose.connection.db.admin().ping(), HEALTH_CHECK_TIMEOUT_MS);
         const diff = process.hrtime(start);
         dbLatencyMs = diff[0] * 1000 + diff[1] / 1e6;
       }
@@ -226,12 +233,15 @@ router.get(
 
     // Queue length
     try {
-      const [waiting, active, delayed, failed] = await Promise.all([
-        mailQueue.getWaitingCount(),
-        mailQueue.getActiveCount(),
-        mailQueue.getDelayedCount(),
-        mailQueue.getFailedCount(),
-      ]);
+      const [waiting, active, delayed, failed] = await withTimeout(
+        Promise.all([
+          mailQueue.getWaitingCount(),
+          mailQueue.getActiveCount(),
+          mailQueue.getDelayedCount(),
+          mailQueue.getFailedCount(),
+        ]),
+        HEALTH_CHECK_TIMEOUT_MS,
+      );
 
       queueLength =
         (waiting ?? 0) + (active ?? 0) + (delayed ?? 0) + (failed ?? 0);
