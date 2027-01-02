@@ -56,7 +56,7 @@ const { doubleCsrfProtection, generateCsrfToken } = doubleCsrf({
   cookieOptions: {
     httpOnly: true,
     sameSite,
-    secure: isProduction,
+    secure: isProduction || sameSite === "none",
     path: "/",
   },
   ignoredMethods: ["GET", "HEAD", "OPTIONS"],
