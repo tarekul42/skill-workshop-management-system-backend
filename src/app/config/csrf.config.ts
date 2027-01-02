@@ -1,4 +1,6 @@
+import crypto from "crypto";
 import { doubleCsrf } from "csrf-csrf";
+import { NextFunction, Request, Response } from "express";
 import envVariables from "./env.js";
 
 /**
@@ -43,41 +45,88 @@ const sameSite = envVariables.COOKIE_SAMESITE;
 // (requires Secure, Path=/, and no Domain attribute).
 const csrfCookieName = isProduction ? "__Host-__csrf" : "__csrf";
 
+// Stable per-client identifier used to bind the CSRF token HMAC. We cannot
+// use req.sessionID: express-session runs with saveUninitialized: false, so
+// its ID is regenerated on every request until a session is explicitly
+// saved (and the cookie never reaches the client). Signing against that
+// transient ID makes every subsequent request fail CSRF validation.
+const csrfSessionCookieName = isProduction
+  ? "__Host-__csrf-session"
+  : "__csrf-session";
+
+const cookieOptions = {
+  httpOnly: true,
+  sameSite,
+  secure: isProduction || sameSite === "none",
+  path: "/",
+};
+
+interface IRequestWithCsrfSession extends Request {
+  csrfSessionId?: string;
+}
+
+export const ensureCsrfSession = (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  const csrfReq = req as IRequestWithCsrfSession;
+  const existing = req.cookies?.[csrfSessionCookieName];
+
+  if (typeof existing === "string" && existing.length > 0) {
+    csrfReq.csrfSessionId = existing;
+    return next();
+  }
+
+  const id = crypto.randomBytes(32).toString("hex");
+  csrfReq.csrfSessionId = id;
+  res.cookie(csrfSessionCookieName, id, cookieOptions);
+  next();
+};
+
+export const getCsrfSessionIdentifier = (req: Request): string => {
+  const csrfReq = req as IRequestWithCsrfSession;
+  if (csrfReq.csrfSessionId) return csrfReq.csrfSessionId;
+
+  const cookieValue = req.cookies?.[csrfSessionCookieName];
+  if (typeof cookieValue === "string" && cookieValue.length > 0) {
+    return cookieValue;
+  }
+
+  return req.ip || "";
+};
+
 const normalizePath = (req: { path: string }) =>
   req.path.replace(/\/+$/, "") || "/";
 
-const { doubleCsrfProtection, generateCsrfToken } = doubleCsrf({
-  getSecret: () => envVariables.CSRF_SECRET,
-  // Bind to a real session id when available (OAuth/session flows);
-  // fall back to IP only for anonymous first-contact requests.
-  getSessionIdentifier: (req) =>
-    req.sessionID || req.cookies?.sessionId || req.ip || "",
-  cookieName: csrfCookieName,
-  cookieOptions: {
-    httpOnly: true,
-    sameSite,
-    secure: isProduction || sameSite === "none",
-    path: "/",
-  },
-  ignoredMethods: ["GET", "HEAD", "OPTIONS"],
-  getCsrfTokenFromRequest: (req) => req.headers["x-csrf-token"] as string,
-  skipCsrfProtection: (req) => {
-    if (envVariables.NODE_ENV === "test") return true;
-    const normalized = normalizePath(req);
+const { doubleCsrfProtection, generateCsrfToken, validateRequest } =
+  doubleCsrf({
+    getSecret: () => envVariables.CSRF_SECRET,
+    getSessionIdentifier: (req) => getCsrfSessionIdentifier(req),
+    cookieName: csrfCookieName,
+    cookieOptions,
+    ignoredMethods: ["GET", "HEAD", "OPTIONS"],
+    getCsrfTokenFromRequest: (req) => req.headers["x-csrf-token"] as string,
+    skipCsrfProtection: (req) => {
+      if (envVariables.NODE_ENV === "test") return true;
+      const normalized = normalizePath(req);
 
-    if (S2S_EXEMPT_PATHS.some((path) => normalized === path)) {
-      return true;
-    }
+      if (S2S_EXEMPT_PATHS.some((path) => normalized === path)) {
+        return true;
+      }
 
-    if (
-      HEADER_PROTECTED_EXEMPT_PATHS.some((path) => normalized === path) &&
-      req.headers["x-requested-with"] === "XMLHttpRequest"
-    ) {
-      return true;
-    }
+      if (
+        HEADER_PROTECTED_EXEMPT_PATHS.some((path) => normalized === path) &&
+        req.headers["x-requested-with"] === "XMLHttpRequest"
+      ) {
+        return true;
+      }
 
-    return false;
-  },
-});
+      return false;
+    },
+  });
+
+export const validateCsrfRequest = (req: Request): boolean =>
+  validateRequest(req);
 
 export { doubleCsrfProtection, generateCsrfToken };

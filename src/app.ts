@@ -10,6 +10,7 @@ import passport from "passport";
 import swaggerUi from "swagger-ui-express";
 import {
   doubleCsrfProtection,
+  ensureCsrfSession,
   generateCsrfToken,
 } from "./app/config/csrf.config.js";
 import envVariables from "./app/config/env.js";
@@ -28,7 +29,7 @@ import {
   register,
   updateSystemMetrics,
 } from "./app/utils/metrics.js";
-import { authLimiter, generalLimiter, metricsLimiter } from "./app/utils/rateLimiter.js";
+import { generalLimiter, metricsLimiter } from "./app/utils/rateLimiter.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -194,6 +195,7 @@ app.use(
 app.use(passport.initialize());
 
 // ──── CSRF Protection ────
+app.use(ensureCsrfSession);
 app.use(doubleCsrfProtection);
 
 // ──── Audit Context ────
@@ -221,13 +223,13 @@ if (envVariables.NODE_ENV !== "production") {
 }
 
 // ──── CSRF Token Endpoint ────
-app.get("/api/v1/csrf-token", authLimiter, (req: Request, res: Response) => {
+app.get("/api/v1/csrf-token", generalLimiter, (req: Request, res: Response) => {
   const token = generateCsrfToken(req, res);
   res.status(200).json({ csrfToken: token });
 });
 
 // Versioned CSRF token endpoint for newer clients (and to support header-based versioning)
-app.get("/api/csrf-token", authLimiter, (req: Request, res: Response) => {
+app.get("/api/csrf-token", generalLimiter, (req: Request, res: Response) => {
   const token = generateCsrfToken(req, res);
   res.status(200).json({ csrfToken: token });
 });
